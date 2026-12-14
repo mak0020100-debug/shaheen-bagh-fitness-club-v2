@@ -295,5 +295,6 @@ const server=http.createServer(async(req,res)=>{
  fs.readFile(file,(err,data)=>{if(err)return send(res,404,'Not found');send(res,200,data,MIME[path.extname(file).toLowerCase()]||'application/octet-stream');});
 });
 const PORT=Number(process.env.PORT||3000);
-server.listen(PORT,'127.0.0.1',()=>console.log(`Shaheen Bagh Fitness Club running at http://127.0.0.1:${PORT}`));
-process.on('SIGINT',()=>{db.close();process.exit(0);});
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Shaheen Bagh Fitness Club running on port ${PORT}`);
+});process.on('SIGINT',()=>{db.close();process.exit(0);});
