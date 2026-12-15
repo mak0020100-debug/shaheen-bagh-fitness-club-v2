@@ -1,8 +1,8 @@
 {
-  "name": "shaheen-bagh-fitness-club-node-sqlite",
-  "version": "1.0.0",
+  "name": "elex-gym-management",
+  "version": "2.0.0",
   "private": true,
-  "description": "Local gym website and admin management demo using Node.js built-in SQLite",
+  "description": "ELEX GYM website and member payment management prototype",
   "scripts": {
     "start": "node server.js"
   }

@@ -1,4 +1,4 @@
-// Shaheen Bagh Fitness Club - Node.js + built-in SQLite
+// ELEX GYM - Node.js + built-in SQLite
 // Requires Node.js 22.5+ (node:sqlite). No npm packages required.
 const http = require('node:http');
 const fs = require('node:fs');
@@ -11,6 +11,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const UPLOADS = path.join(ROOT, 'uploads');
 const DB_DIR = path.join(ROOT, 'db');
 const DB_FILE = path.join(DB_DIR, 'shaheen_fitness.sqlite');
+const MAX_BODY = 60 * 1024 * 1024; // accommodates a 35 MB video encoded as base64 JSON
 [UPLOADS, DB_DIR].forEach(d => fs.mkdirSync(d, { recursive: true }));
 
 const db = new DatabaseSync(DB_FILE);
@@ -22,6 +23,22 @@ CREATE TABLE IF NOT EXISTS users (
  phone TEXT, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'CUSTOMER',
  gender TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS gym_members (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT DEFAULT '',
+ gender TEXT DEFAULT '', joining_date TEXT NOT NULL, plan_name TEXT DEFAULT '', fee REAL NOT NULL DEFAULT 0,
+ last_payment_date TEXT DEFAULT '', next_payment_date TEXT NOT NULL, amount_due REAL NOT NULL DEFAULT 0,
+ status TEXT NOT NULL DEFAULT 'ACTIVE', notes TEXT DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS member_payments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL REFERENCES gym_members(id) ON DELETE CASCADE,
+ amount REAL NOT NULL, payment_date TEXT NOT NULL, period_until TEXT DEFAULT '', method TEXT DEFAULT 'CASH', notes TEXT DEFAULT '',
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS gallery_media (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, media_type TEXT NOT NULL, file_path TEXT NOT NULL,
+ active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions (
  token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  expires_at INTEGER NOT NULL
@@ -105,7 +122,7 @@ function seed() {
   if (!db.prepare('SELECT COUNT(*) n FROM offers').get().n) {
     const p=db.prepare('INSERT INTO offers(title,description,discount,image,valid_until) VALUES(?,?,?,?,?)');
     [
-      ['New Member Special','Join Shaheen Bagh Fitness Club and start your fitness journey.','20% OFF','https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=900','2027-01-31'],
+      ['New Member Special','Join ELEX GYM and start your fitness journey.','20% OFF','https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=900','2027-01-31'],
       ['Bring a Friend','Join with a friend and enjoy a special joining benefit.','SPECIAL DEAL','https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=900','2027-02-28']
     ].forEach(x=>p.run(...x));
   }
@@ -116,11 +133,25 @@ function seed() {
 }
 seed();
 
-const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.ico':'image/x-icon'};
+const MIME = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.ico':'image/x-icon','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime'};
 function send(res,status,body,type='text/plain; charset=utf-8') { res.writeHead(status,{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}); res.end(body); }
 function json(res,status,data) { send(res,status,JSON.stringify(data),'application/json; charset=utf-8'); }
 function readBody(req) {
- return new Promise((resolve,reject)=>{ let data=''; req.on('data',c=>{data+=c; if(data.length>8*1024*1024) reject(new Error('Request too large'));}); req.on('end',()=>{try{resolve(data?JSON.parse(data):{});}catch{reject(new Error('Invalid JSON'));}}); req.on('error',reject);});
+ return new Promise((resolve,reject)=>{
+  const chunks=[]; let size=0, settled=false;
+  const fail=(err)=>{ if(!settled){settled=true;reject(err);} };
+  req.on('data',chunk=>{
+   size+=chunk.length;
+   if(size>MAX_BODY){ fail(new Error('Upload is too large. Please use an image up to 8 MB or a video up to 35 MB.')); req.resume(); return; }
+   chunks.push(chunk);
+  });
+  req.on('end',()=>{
+   if(settled)return;
+   try{ const raw=Buffer.concat(chunks).toString('utf8'); settled=true; resolve(raw?JSON.parse(raw):{}); }
+   catch{ fail(new Error('The upload request could not be read. Please try again with JPG, PNG, WEBP, MP4 or WEBM.')); }
+  });
+  req.on('error',fail);
+ });
 }
 function safeUser(u) { return u ? {id:u.id,name:u.name,email:u.email,phone:u.phone,role:u.role,gender:u.gender} : null; }
 function getUser(req) {
@@ -148,13 +179,31 @@ function saveImage(dataUrl) {
  fs.writeFileSync(path.join(UPLOADS,name),buf);
  return `/uploads/${name}`;
 }
+function saveMedia(dataUrl, kind) {
+ if(!dataUrl) throw new Error('Please choose a photo or video before uploading');
+ const m=String(dataUrl).match(/^data:(image\/(png|jpeg|jpg|webp)|video\/(mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/);
+ if(!m) throw new Error('Unsupported file. Please use JPG, PNG, WEBP, MP4 or WEBM.');
+ const mime=m[1];
+ const isVideo=mime.startsWith('video/');
+ if((kind==='video')!==isVideo) throw new Error(kind==='video'?'Please select an MP4 or WEBM video.':'Please select a JPG, PNG or WEBP photo.');
+ const ext=(mime.split('/')[1]||'').replace('jpeg','jpg').replace('quicktime','mov');
+ const buf=Buffer.from(m[4],'base64');
+ const limit=kind==='video'?35*1024*1024:8*1024*1024;
+ if(!buf.length) throw new Error('The selected file is empty. Please choose another file.');
+ if(buf.length>limit) throw new Error(kind==='video'?'Video must be 35 MB or smaller':'Photo must be 8 MB or smaller');
+ const name=`${Date.now()}-${crypto.randomBytes(5).toString('hex')}.${ext}`;
+ fs.writeFileSync(path.join(UPLOADS,name),buf,{flag:'wx'});
+ return `/uploads/${name}`;
+}
 function cleanText(v,max=500){return String(v??'').trim().slice(0,max);}
 function num(v,min=0){const n=Number(v); if(!Number.isFinite(n)||n<min) throw new Error('Invalid numeric value'); return n;}
 
 async function api(req,res,url) {
  const method=req.method, p=url.pathname;
  try {
-  if(method==='GET' && p==='/api/health') return json(res,200,{status:'ok',app:'Shaheen Bagh Fitness Club',database:'sqlite'});
+  if(method==='GET' && p==='/api/settings') { const rows=db.prepare('SELECT key,value FROM app_settings').all(); return json(res,200,Object.fromEntries(rows.map(x=>[x.key,x.value]))); }
+  if(method==='GET' && p==='/api/health') return json(res,200,{status:'ok',app:'ELEX GYM',database:'sqlite'});
+  if(method==='GET' && p==='/api/gallery') return json(res,200,db.prepare('SELECT id,title,media_type,file_path,created_at FROM gallery_media WHERE active=1 ORDER BY id DESC').all());
   if(method==='GET' && p==='/api/products') return json(res,200,db.prepare('SELECT * FROM products WHERE active=1 AND stock>=0 ORDER BY id DESC').all());
   if(method==='GET' && p==='/api/plans') return json(res,200,db.prepare('SELECT * FROM plans WHERE active=1 ORDER BY price ASC').all());
   if(method==='GET' && p==='/api/offers') return json(res,200,db.prepare("SELECT * FROM offers WHERE active=1 AND (valid_until='' OR valid_until>=date('now')) ORDER BY id DESC").all());
@@ -214,10 +263,27 @@ async function api(req,res,url) {
    const orders=db.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY id DESC').all(user.id);
    return json(res,200,orders.map(o=>({...o,items:db.prepare('SELECT * FROM order_items WHERE order_id=?').all(o.id)})));
   }
-  const adminUser=requireAuth(req,res,true); if(!adminUser)return;
+  const adminUser=requireAuth(req,res,false); if(!adminUser)return;
+   const receptionistAllowed = p==='/api/admin/summary' || p==='/api/admin/members' || p.startsWith('/api/admin/members/') || p==='/api/admin/shifts';
+   if(adminUser.role==='RECEPTIONIST' && !receptionistAllowed){json(res,403,{error:'This section is not available for receptionist access'});return;}
+   if(!['ADMIN','RECEPTIONIST'].includes(adminUser.role)){json(res,403,{error:'Staff access required'});return;}
+  if(method==='GET' && p==='/api/admin/settings') { const rows=db.prepare('SELECT key,value FROM app_settings').all(); return json(res,200,Object.fromEntries(rows.map(x=>[x.key,x.value]))); }
+  if(method==='PUT' && p==='/api/admin/settings') {
+    const b=await readBody(req), put=db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    for(const k of ['instagram_url','facebook_url','youtube_url','hero_title','hero_subtitle','hero_media','hero_media_type']) put.run(k,cleanText(b[k],k==='hero_media'?200000:1000));
+    return json(res,200,{message:'Website settings saved'});
+  }
+  if(method==='POST' && p==='/api/admin/staff') {
+    const b=await readBody(req),name=cleanText(b.name,100),email=cleanText(b.email,160).toLowerCase(),phone=cleanText(b.phone,30),password=String(b.password||'');
+    if(name.length<2||!email.includes('@')||password.length<8) return json(res,400,{error:'Name, valid email and password (8+ characters) required'});
+    try {const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role) VALUES(?,?,?,?, 'RECEPTIONIST')").run(name,email,phone,hashPassword(password));return json(res,201,{id:Number(r.lastInsertRowid),message:'Receptionist account created'});} catch(e){return json(res,400,{error:'Email already exists'});}
+  }
+  if(method==='GET' && p==='/api/admin/staff') return json(res,200,db.prepare("SELECT id,name,email,phone,active,created_at FROM users WHERE role='RECEPTIONIST' ORDER BY id DESC").all());
   if(method==='GET' && p==='/api/admin/summary') {
    const scalar=(q)=>db.prepare(q).get().n;
-   return json(res,200,{products:scalar('SELECT COUNT(*) n FROM products WHERE active=1'),members:scalar("SELECT COUNT(*) n FROM users WHERE role='CUSTOMER' AND active=1"),orders:scalar('SELECT COUNT(*) n FROM orders'),enquiries:scalar("SELECT COUNT(*) n FROM enquiries WHERE status='NEW'"),revenue:db.prepare("SELECT COALESCE(SUM(total),0) n FROM orders WHERE status!='CANCELLED'").get().n});
+const base={managedMembers:scalar("SELECT COUNT(*) n FROM gym_members WHERE status='ACTIVE'"),dueMembers:scalar("SELECT COUNT(*) n FROM gym_members WHERE amount_due>0 OR next_payment_date<date('now')"),totalDue:db.prepare('SELECT COALESCE(SUM(amount_due),0) n FROM gym_members').get().n};
+    if(adminUser.role==='RECEPTIONIST') return json(res,200,{...base,receptionist:true});
+    return json(res,200,{...base,products:scalar('SELECT COUNT(*) n FROM products WHERE active=1'),members:scalar("SELECT COUNT(*) n FROM users WHERE role='CUSTOMER' AND active=1"),orders:scalar('SELECT COUNT(*) n FROM orders'),enquiries:scalar("SELECT COUNT(*) n FROM enquiries WHERE status='NEW'"),revenue:db.prepare("SELECT COALESCE(SUM(total),0) n FROM orders WHERE status!='CANCELLED'").get().n});
   }
   if(method==='GET' && p==='/api/admin/products') return json(res,200,db.prepare('SELECT * FROM products ORDER BY id DESC').all());
   if(method==='POST' && p==='/api/admin/products') {
@@ -268,7 +334,41 @@ async function api(req,res,url) {
   if(method==='PATCH' && p.startsWith('/api/admin/orders/')) {
    const id=Number(p.split('/').pop()),b=await readBody(req);db.prepare('UPDATE orders SET status=? WHERE id=?').run(cleanText(b.status,30)||'CONFIRMED',id);return json(res,200,{message:'Order updated'});
   }
-  if(method==='GET' && p==='/api/admin/members') return json(res,200,db.prepare("SELECT id,name,email,phone,gender,active,created_at FROM users WHERE role='CUSTOMER' ORDER BY id DESC").all());
+  if(method==='GET' && p==='/api/admin/members') {
+   const filter=url.searchParams.get('filter')||'all';
+   let where='1=1'; if(filter==='due') where='(amount_due>0 OR next_payment_date<date(\'now\'))'; else if(filter==='active') where="status='ACTIVE'"; else if(filter==='inactive') where="status='INACTIVE'";
+   return json(res,200,db.prepare(`SELECT * FROM gym_members WHERE ${where} ORDER BY next_payment_date ASC,id DESC`).all());
+  }
+  if(method==='POST' && p==='/api/admin/members') {
+   const b=await readBody(req); const name=cleanText(b.name,120), phone=cleanText(b.phone,30);
+   if(!name||phone.length<8||!b.joiningDate||!b.nextPaymentDate) return json(res,400,{error:'Name, valid phone, joining date and next payment date are required'});
+   const r=db.prepare('INSERT INTO gym_members(name,phone,email,gender,joining_date,plan_name,fee,last_payment_date,next_payment_date,amount_due,status,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(name,phone,cleanText(b.email,160),cleanText(b.gender,20),cleanText(b.joiningDate,10),cleanText(b.planName,80),num(b.fee||0),cleanText(b.lastPaymentDate,10),cleanText(b.nextPaymentDate,10),num(b.amountDue||0),cleanText(b.status,20)||'ACTIVE',cleanText(b.notes,1000));
+   return json(res,201,{id:Number(r.lastInsertRowid)});
+  }
+  if(method==='PUT' && p.startsWith('/api/admin/members/')) {
+   const id=Number(p.split('/').pop()),b=await readBody(req),old=db.prepare('SELECT * FROM gym_members WHERE id=?').get(id); if(!old)return json(res,404,{error:'Member not found'});
+   db.prepare('UPDATE gym_members SET name=?,phone=?,email=?,gender=?,joining_date=?,plan_name=?,fee=?,last_payment_date=?,next_payment_date=?,amount_due=?,status=?,notes=? WHERE id=?')
+    .run(cleanText(b.name,120)||old.name,cleanText(b.phone,30)||old.phone,cleanText(b.email,160),cleanText(b.gender,20),cleanText(b.joiningDate,10)||old.joining_date,cleanText(b.planName,80),num(b.fee||0),cleanText(b.lastPaymentDate,10),cleanText(b.nextPaymentDate,10)||old.next_payment_date,num(b.amountDue||0),cleanText(b.status,20)||'ACTIVE',cleanText(b.notes,1000),id);
+   return json(res,200,{message:'Member updated'});
+  }
+  if(method==='POST' && p.startsWith('/api/admin/members/') && p.endsWith('/payments')) {
+   const id=Number(p.split('/')[4]),b=await readBody(req),amount=num(b.amount,0.01),paymentDate=cleanText(b.paymentDate,10);
+   if(!db.prepare('SELECT id FROM gym_members WHERE id=?').get(id)) return json(res,404,{error:'Member not found'});
+   if(!paymentDate) return json(res,400,{error:'Payment date is required'});
+   db.prepare('INSERT INTO member_payments(member_id,amount,payment_date,period_until,method,notes) VALUES(?,?,?,?,?,?)').run(id,amount,paymentDate,cleanText(b.periodUntil,10),cleanText(b.method,20)||'CASH',cleanText(b.notes,500));
+   db.prepare('UPDATE gym_members SET last_payment_date=?,next_payment_date=COALESCE(NULLIF(?,\'\'),next_payment_date),amount_due=MAX(0,amount_due-?) WHERE id=?').run(paymentDate,cleanText(b.nextPaymentDate,10),amount,id);
+   return json(res,201,{message:'Payment recorded'});
+  }
+  if(method==='GET' && p.startsWith('/api/admin/members/') && p.endsWith('/payments')) {const id=Number(p.split('/')[4]);return json(res,200,db.prepare('SELECT * FROM member_payments WHERE member_id=? ORDER BY payment_date DESC,id DESC').all(id));}
+  if(method==='GET' && p==='/api/admin/gallery') return json(res,200,db.prepare('SELECT * FROM gallery_media ORDER BY id DESC').all());
+  if(method==='POST' && p==='/api/admin/gallery') {
+   const b=await readBody(req),kind=String(b.mediaType||'image'); if(!['image','video'].includes(kind))return json(res,400,{error:'Invalid media type'});
+   const file=saveMedia(b.fileData,kind); const title=cleanText(b.title,120)||'ELEX GYM';
+   const r=db.prepare('INSERT INTO gallery_media(title,media_type,file_path) VALUES(?,?,?)').run(title,kind,file);return json(res,201,{id:Number(r.lastInsertRowid),filePath:file});
+  }
+  if(method==='DELETE' && p.startsWith('/api/admin/gallery/')) {db.prepare('UPDATE gallery_media SET active=0 WHERE id=?').run(Number(p.split('/').pop()));return json(res,200,{message:'Media hidden'});}
+
   if(method==='GET' && p==='/api/admin/shifts') return json(res,200,db.prepare('SELECT * FROM shifts ORDER BY start_time').all());
   if(method==='POST' && p==='/api/admin/shifts') {
    const b=await readBody(req);const r=db.prepare('INSERT INTO shifts(name,start_time,end_time,access,capacity) VALUES(?,?,?,?,?)').run(cleanText(b.name,100),cleanText(b.startTime,5),cleanText(b.endTime,5),cleanText(b.access,30)||'COMMON',Math.floor(num(b.capacity||30,1)));return json(res,201,{id:Number(r.lastInsertRowid)});
@@ -295,6 +395,5 @@ const server=http.createServer(async(req,res)=>{
  fs.readFile(file,(err,data)=>{if(err)return send(res,404,'Not found');send(res,200,data,MIME[path.extname(file).toLowerCase()]||'application/octet-stream');});
 });
 const PORT=Number(process.env.PORT||3000);
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Shaheen Bagh Fitness Club running on port ${PORT}`);
-});process.on('SIGINT',()=>{db.close();process.exit(0);});
+server.listen(PORT,'0.0.0.0',()=>console.log(`ELEX GYM running on 0.0.0.0:${PORT}`));
+process.on('SIGINT',()=>{db.close();process.exit(0);});

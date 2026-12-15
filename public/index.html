@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Shaheen Bagh Fitness Club</title><link rel="stylesheet" href="/styles.css">
+<title>ELEX GYM | Shaheen Bagh, New Delhi</title><link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header class="topbar">
- <a class="brand" href="#home"><span class="brand-mark">S</span><span>SHAHEEN BAGH<small>FITNESS CLUB</small></span></a>
- <nav id="mainNav"><a href="#home">Home</a><a href="#membership">Membership</a><a href="#store">Store</a><a href="#offers">Offers</a><a href="#contact">Contact</a></nav>
+ <a class="brand" href="#home"><img class="brand-logo" src="/elex-gym-logo.png" alt="ELEX GYM logo"><span>ELEX GYM<small>TRAIN HARD. STAY ELEX.</small></span></a>
+ <nav id="mainNav"><a href="#home">Home</a><a href="#membership">Membership</a><a href="#store">Store</a><a href="#offers">Offers</a><a href="#gallery">Gallery</a><a href="#contact">Contact</a></nav>
  <div class="top-actions"><button class="icon-btn" id="cartBtn">Cart <b id="cartCount">0</b></button><button class="btn btn-outline" id="accountBtn">Login</button><button class="menu-btn" id="menuBtn">☰</button></div>
 </header>
 <main>
@@ -19,10 +19,11 @@
 <section id="membership" class="section section-dark"><div class="section-head"><div><span class="eyebrow">FIND YOUR FIT</span><h2>MEMBERSHIP <em>PLANS</em></h2></div><p>Choose a plan that matches your goals. Ask our team about the right option for you.</p></div><div id="plansGrid" class="plans-grid"></div></section>
 <section id="store" class="section"><div class="section-head"><div><span class="eyebrow">FUEL YOUR FITNESS</span><h2>THE <em>STORE</em></h2></div><p>Workout essentials and fitness accessories. Add items to your cart and place a demo order.</p></div><div class="store-tools"><input id="productSearch" placeholder="Search products..."><select id="categoryFilter"><option value="">All categories</option></select></div><div id="productsGrid" class="products-grid"></div></section>
 <section id="offers" class="section offers-section"><div class="section-head"><div><span class="eyebrow">DON'T MISS OUT</span><h2>ACTIVE <em>OFFERS</em></h2></div><p>Special deals published by the club.</p></div><div id="offersGrid" class="offers-grid"></div></section>
+<section id="gallery" class="section gallery-section"><div class="section-head"><div><span class="eyebrow">INSIDE ELEX</span><h2>GYM <em>GALLERY</em></h2></div><p>Training moments, facilities and community highlights.</p></div><div id="galleryGrid" class="gallery-grid"></div></section>
 <section class="section split-section"><div class="split-photo"><img src="https://images.unsplash.com/photo-1571902943202-507ec2618e8f?w=1000" alt="Strength training area"></div><div><span class="eyebrow">TRAIN YOUR WAY</span><h2>SPACE TO<br><em>LEVEL UP.</em></h2><p>Strength, conditioning and focused training in a motivating environment. Contact us to learn about available facilities and trainer support.</p><a class="btn btn-primary" href="#contact">Talk to our team</a></div></section>
-<section id="contact" class="section contact-section"><div><span class="eyebrow">START YOUR JOURNEY</span><h2>LET'S GET<br><em>YOU MOVING.</em></h2><p>Leave your details and our team will contact you.</p><div class="contact-detail"><b>SHAHEEN BAGH FITNESS CLUB</b><span>Shaheen Bagh, New Delhi</span><span>Phone: Add your club number</span></div></div><form id="enquiryForm" class="form-card"><h3>Book a free visit</h3><label>Your name<input name="name" required minlength="2"></label><label>Phone number<input name="phone" required minlength="8"></label><label>Email (optional)<input name="email" type="email"></label><label>Interested in<select name="interest"><option>Gym Membership</option><option>Personal Training</option><option>Products</option><option>General Enquiry</option></select></label><label>Message<textarea name="message" rows="3"></textarea></label><button class="btn btn-primary" type="submit">Submit Enquiry</button><p class="form-message" id="enquiryMsg"></p></form></section>
+<section id="contact" class="section contact-section"><div><span class="eyebrow">START YOUR JOURNEY</span><h2>LET'S GET<br><em>YOU MOVING.</em></h2><p>Leave your details and our team will contact you.</p><div class="contact-detail"><b>ELEX GYM</b><span>F-C/16 Shaheen Bagh, New Delhi, Delhi 110025</span><span>Phone: Add your club number</span></div></div><form id="enquiryForm" class="form-card"><h3>Book a free visit</h3><label>Your name<input name="name" required minlength="2"></label><label>Phone number<input name="phone" required minlength="8"></label><label>Email (optional)<input name="email" type="email"></label><label>Interested in<select name="interest"><option>Gym Membership</option><option>Personal Training</option><option>Products</option><option>General Enquiry</option></select></label><label>Message<textarea name="message" rows="3"></textarea></label><button class="btn btn-primary" type="submit">Submit Enquiry</button><p class="form-message" id="enquiryMsg"></p></form></section>
 </main>
-<footer><a class="brand" href="#home"><span class="brand-mark">S</span><span>SHAHEEN BAGH<small>FITNESS CLUB</small></span></a><span>© <span id="year"></span> Shaheen Bagh Fitness Club. Local demo.</span><a href="#adminLogin" id="adminFooterLink">Admin</a></footer>
+<footer><a class="brand" href="#home"><img class="brand-logo" src="/elex-gym-logo.png" alt="ELEX GYM logo"><span>ELEX GYM<small>TRAIN HARD. STAY ELEX.</small></span></a><span>© <span id="year"></span> ELEX GYM · F-C/16 Shaheen Bagh, New Delhi 110025.</span><a href="#adminLogin" id="adminFooterLink">Admin</a></footer>
 <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modal"><button class="modal-close" id="modalClose">×</button><div id="modalContent"></div></div></div>
 <div id="toast" class="toast"></div>
 <script src="/app.js"></script>
